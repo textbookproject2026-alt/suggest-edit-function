@@ -20,7 +20,7 @@ function world() {
     seen.push({ url, headers: init.headers });
     const a = answer(url);
     if (a.status === 0) throw new Error('timeout');
-    return { status: a.status, arrayBuffer: async () => new ArrayBuffer(0) };
+    return { status: a.status, arrayBuffer: async () => new ArrayBuffer(0), json: async () => ({ head: 'a'.repeat(40) }) };
   };
   const env = { DB: db, PROBE_SESSION: 'p'.repeat(43) };
   const run = (now, slow) => probe(slow ? { ...env, PROBE_SLOW_MS: slow } : env, { now, fetchImpl, mail: async (_, subject) => { sent.push(subject); } });
@@ -30,11 +30,14 @@ function world() {
 test('the probe: every step as the probe member, due every 15 minutes', async () => {
   const w = world();
   assert.match(await w.run(0), /^probe: ok/);
-  assert.deepEqual(w.seen.map((s) => s.url), Object.values(STEPS));
+  const urls = Object.values(STEPS);
+  // The chapter: the tree, then the file at its head, as the editor reads it.
+  urls.splice(3, 0, `https://author.confused4now.org/fn/author-read?what=file&book=test-proof-of-concept&path=chapters%2Fchapter-01.md&ref=${'a'.repeat(40)}`);
+  assert.deepEqual(w.seen.map((s) => s.url), urls);
   const me = w.seen[0].headers;
   assert.equal(me.cookie, `__Host-tb_session=${'p'.repeat(43)}`);
   assert.equal(me['x-author-site'], '1');
-  assert.equal(w.seen[3].headers.cookie, undefined, 'the session goes to the author site only');
+  assert.equal(w.seen[4].headers.cookie, undefined, 'the session goes to the author site only');
   assert.equal(await w.run(5 * MIN), 'probe: not due');
   assert.match(await w.run(14 * MIN), /^probe: ok/, 'due a little early: the jobs are never exactly on time');
   assert.equal(await probe({ DB: w.db }), 'probe: no PROBE_SESSION');
