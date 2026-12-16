@@ -29,12 +29,14 @@ const REPEAT_MS = 6 * 3_600_000;
 
 /** A step: its time and status (0: no answer). The body is read, so the time is the whole answer. */
 async function step(url, headers, fetchImpl) {
-  const t = Date.now();
+  let t = Date.now();
   try {
     const get = (u) => fetchImpl(u, { headers, redirect: 'manual', signal: AbortSignal.timeout(STEP_TIMEOUT_MS) });
     let res = await get(url);
     if (url === STEPS.chapter && res.status === 200) {
+      // The tree only finds the head; the step's time is the chapter read itself.
       const head = (await res.json().catch(() => ({}))).head;
+      t = Date.now();
       res = await get(`${AUTHOR}/fn/author-read?what=file&book=${BOOK}&path=${CHAPTER}&ref=${encodeURIComponent(head ?? '')}`);
     }
     await res.arrayBuffer();
