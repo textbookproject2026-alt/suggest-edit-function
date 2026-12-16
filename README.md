@@ -728,3 +728,4 @@ curl -sI -X OPTIONS "$URL" -H 'Origin: https://ontology-for-social-research-a-cr
 Watch the logs with `wrangler tail c4n-api` — validation rejections, honeypot
 hits, rate-limit trips, the credential path (`credential=app` / `credential=bot_token`),
 and GitHub failures all land there with the detail the response withholds.
+
