@@ -169,3 +169,45 @@ test('a GitHub identity token opens only the list of the author\'s books', async
     assert.equal(code, 401, `${method} ${url}`);
   }
 });
+
+// v2 (16 Dec 2026): a signed assertion, checked on the Worker with no read-back.
+const { readSigned } = await import('../lib/member.mjs');
+const { createHmac } = await import('node:crypto');
+const SECRET = 'test-secret-'.padEnd(43, 'x');
+function v2(payload, secret = SECRET) {
+  const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  return `v2.${p}.${createHmac('sha256', secret).update(p).digest('base64url')}`;
+}
+
+test('a signed (v2) assertion: accepted for its own request only, with no fetch', async () => {
+  const body = { book: BOOK.slug, action: 'publish-prepare' };
+  const want = bindingOf({ method: 'POST', endpoint: 'author-act', params: new URLSearchParams('route=act'), bodyText: JSON.stringify(body), book: BOOK.slug });
+  const good = { id: '0a1b2c3d4e', name: 'Mo Member', github: null, book: BOOK.slug, books: [BOOK.slug], binding: want, exp: Date.now() + 60_000 };
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('no fetch for v2'); };
+  process.env.ASSERTION_SECRET = SECRET;
+  try {
+    const res = mockRes();
+    const auth = await authorise({ method: 'POST', url: '/api/author?route=act', body, headers: { origin: AUTHOR_SITE_ORIGIN, authorization: `Member ${v2(good)}` } }, res, 'POST');
+    assert.ok(auth, JSON.stringify(res.payload));
+    assert.equal(auth.identity.login, 'm-0a1b2c3d4e');
+    assert.deepEqual(booksFor(auth.identity).map((b) => b.slug), [BOOK.slug]);
+    // Refused: another request's binding, expired, too far ahead, wrong key, tampered, no secret.
+    assert.equal(readSigned(v2(good), 'f'.repeat(64)), null);
+    assert.equal(readSigned(v2({ ...good, exp: Date.now() - 1 }), want), null);
+    assert.equal(readSigned(v2({ ...good, exp: Date.now() + 10 * 60_000 }), want), null);
+    assert.equal(readSigned(v2(good, 'another-secret'.padEnd(43, 'y')), want), null);
+    const [, p, sig] = v2(good).split('.');
+    const forged = Buffer.from(JSON.stringify({ ...good, books: [BOOK.slug, OTHER.slug] })).toString('base64url');
+    assert.equal(readSigned(`v2.${forged}.${sig}`, want), null);
+    assert.equal(readSigned(`v2.${p}.${sig}`, want, ''), null);
+    assert.ok(readSigned(`v2.${p}.${sig}`, want));
+    // The wrong book in the payload: refused by authorise (book !== the request's book).
+    const res2 = mockRes();
+    assert.equal(await authorise({ method: 'POST', url: '/api/author?route=act', body, headers: { origin: AUTHOR_SITE_ORIGIN, authorization: `Member ${v2({ ...good, book: OTHER.slug })}` } }, res2, 'POST'), null);
+    assert.equal(res2.statusCode, 401);
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.ASSERTION_SECRET;
+  }
+});
