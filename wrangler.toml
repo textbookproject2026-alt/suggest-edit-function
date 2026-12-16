@@ -39,6 +39,13 @@ database_name = "c4n-api"
 database_id = "DB_ID"
 migrations_dir = "migrations"
 
+# The author site's database (c4n-author-members, its wrangler.toml), read for one thing
+# only: the maintainer's email, where the uptime probe's alerts go (worker/probe.mjs).
+[[d1_databases]]
+binding = "MEMBERS"
+database_name = "c4n-author-members"
+database_id = "ad9a20ae-bcac-41ec-bf7e-befed3892e8b"
+
 # Not secret. The OAuth App is "Textbook sign-in (api.confused4now.org)"; its secret is
 # set by worker-secrets.yml. The redirect URI defaults to this host's /api/github-auth.
 [vars]

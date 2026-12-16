@@ -13,7 +13,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { platform } from '../lib/platform.mjs';
 import { serve } from './adapter.mjs';
-import { CPU_LIVE, EVERY_FIVE, backstop, health, isWrite, refreshIfStale, startCpuLive, sweep, write, writeStatus } from './writes.mjs';
+import { CPU_LIVE, EVERY_FIVE, backstop, event, health, isWrite, refreshIfStale, startCpuLive, sweep, write, writeStatus } from './writes.mjs';
+import { probe } from './probe.mjs';
 
 // Every route is imported here, up front. Cloudflare evaluates this before the first
 // request and doesn't count it in any request's CPU time (measured 11 Oct: a fresh
@@ -54,9 +55,14 @@ const HEALTH_S = 60;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (...args) => {
   const store = counter.getStore();
-  if (store) store.n += 1;
-  return realFetch(...args);
+  if (!store) return realFetch(...args);
+  store.n += 1;
+  // Time spent waiting on subrequests (GitHub, KV over HTTP…), for Server-Timing.
+  const t = Date.now();
+  return realFetch(...args).finally(() => { store.ms += Date.now() - t; });
 };
+/** An author request slower than this is logged as a "slow" event (/api/health lastDay.slow). */
+const SLOW_MS = 3000;
 
 // Vercel's CDN: a GET answered 200 with `s-maxage=N` is served from the edge for N
 // seconds without running the function (history 90 s, revisions up to a year), and
@@ -155,14 +161,19 @@ export default {
       return forClient(hit, env.VERSION?.id);
     }
 
-    const store = { n: 0 };
+    const store = { n: 0, ms: 0 };
+    const t0 = Date.now();
     const load = !loaded.has(path);
     loaded.add(path);
     const run = () => counter.run(store, () => serve(handler, request, url));
     const response = isWrite(request.method, path) ? await write(request, path, asSent, env.DB, run) : await run();
-    console.log(`c4n-api ${request.method} ${label} ${response.status} subrequests=${store.n} cold=${wasCold ? 1 : 0} load=${load ? 1 : 0}`);
+    const timing = `worker;dur=${Date.now() - t0}, subrequests;dur=${store.ms};desc="${store.n}"`;
+    console.log(`c4n-api ${request.method} ${label} ${response.status} subrequests=${store.n} cold=${wasCold ? 1 : 0} load=${load ? 1 : 0} ${timing}`);
+    if (Date.now() - t0 > SLOW_MS && /^\/api\/(author-|maintainer\/)/.test(path) && env.DB) ctx.waitUntil(event(env.DB, 'slow', label, `${response.status} ${timing}`));
     if (key) ctx.waitUntil(keep(key, response.clone()));
-    return forClient(response, env.VERSION?.id);
+    const out = forClient(response, env.VERSION?.id);
+    out.headers.set('Server-Timing', timing);
+    return out;
   },
 
   /**
@@ -205,7 +216,9 @@ export async function periodic(env, source) {
       if (n) console.log(`backstop: ${n} write(s) waiting, write-fallback started`);
       const refresh = await refreshIfStale(env.CACHE).catch((err) => console.error(`refresh: not started (${err?.message})`));
       if (refresh) console.log('refresh: heartbeat stale, refresh started');
-      return `waiting=${n} refresh=${refresh ? 'started' : 'no'} (${source})`;
+      const probed = await probe(env).catch((err) => `probe: error ${err?.message}`);
+      console.log(probed);
+      return `waiting=${n} refresh=${refresh ? 'started' : 'no'} ${probed} (${source})`;
     }, now);
     return detail;
   });
