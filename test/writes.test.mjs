@@ -309,14 +309,15 @@ test('every cron run logs its start and end and is recorded for /api/health', as
   assert.deepEqual(logs.map((l) => l.replace(/ \d+ms /, ' Nms ')), [
     'cron 1-59/5 * * * * start',
     'cron jobs start',
-    'cron jobs end Nms waiting=0 refresh=no (1-59/5 * * * *)',
-    'cron 1-59/5 * * * * end Nms waiting=0 refresh=no (1-59/5 * * * *)',
+    'probe: no PROBE_SESSION',
+    'cron jobs end Nms waiting=0 refresh=no probe: no PROBE_SESSION (1-59/5 * * * *)',
+    'cron 1-59/5 * * * * end Nms waiting=0 refresh=no probe: no PROBE_SESSION (1-59/5 * * * *)',
     'cron 17 3 * * * start',
     'cron 17 3 * * * end Nms swept',
   ]);
   const { cron } = await (await health(db)).json();
   assert.deepEqual(Object.keys(cron).sort(), ['1-59/5 * * * *', '17 3 * * *', 'jobs']);
-  assert.equal(cron.jobs.detail, 'waiting=0 refresh=no (1-59/5 * * * *)');
+  assert.equal(cron.jobs.detail, 'waiting=0 refresh=no probe: no PROBE_SESSION (1-59/5 * * * *)');
   // A run that fails still logs its end and throws (Cloudflare marks it failed); a D1 that's down can't record it.
   const errors = [];
   const error = console.error;
