@@ -16,20 +16,27 @@ const BOOK = 'test-proof-of-concept';
 export const STEPS = {
   me: `${AUTHOR}/api/me`,
   books: `${AUTHOR}/fn/author-read?what=books`,
-  chapter: `${AUTHOR}/fn/author-read?what=file&book=${BOOK}&path=chapters%2Fchapter-01.md`,
+  // As the editor opens a chapter: the drafts' tree (its head), then the file at that head.
+  chapter: `${AUTHOR}/fn/author-read?what=tree&book=${BOOK}`,
   portal: 'https://confused4now.org/',
   book: `https://${BOOK}.confused4now.org/chapters/chapter-01`,
 };
 export const EVERY_MS = 15 * 60_000;
 const SLACK_MS = 90_000; // the jobs run every ~5 minutes, never exactly on time
 const STEP_TIMEOUT_MS = 20_000;
+const CHAPTER = 'chapters%2Fchapter-01.md';
 const REPEAT_MS = 6 * 3_600_000;
 
 /** A step: its time and status (0: no answer). The body is read, so the time is the whole answer. */
 async function step(url, headers, fetchImpl) {
   const t = Date.now();
   try {
-    const res = await fetchImpl(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(STEP_TIMEOUT_MS) });
+    const get = (u) => fetchImpl(u, { headers, redirect: 'manual', signal: AbortSignal.timeout(STEP_TIMEOUT_MS) });
+    let res = await get(url);
+    if (url === STEPS.chapter && res.status === 200) {
+      const head = (await res.json().catch(() => ({}))).head;
+      res = await get(`${AUTHOR}/fn/author-read?what=file&book=${BOOK}&path=${CHAPTER}&ref=${encodeURIComponent(head ?? '')}`);
+    }
     await res.arrayBuffer();
     return { ms: Date.now() - t, status: res.status };
   } catch {
