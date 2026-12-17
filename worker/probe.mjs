@@ -7,10 +7,14 @@
  *
  * Two bad runs in a row (a step over the threshold, an error status or no answer) email
  * the maintainer once; while it stays bad, again after 6 hours at the earliest; one
- * "back to normal" email when it recovers. Mail goes through Resend (RESEND_API_KEY,
- * MAIL_FROM, as the author site's) to the email on the maintainer's author-site member
- * record (MAINTAINER_MEMBER_IDS' first id), read from the author site's D1 (MEMBERS).
+ * "back to normal" email when it recovers. It goes to the email on the maintainer's
+ * author-site member record (MAINTAINER_MEMBER_IDS' first id, read from the author site's
+ * D1, MEMBERS): through Resend when this Worker has RESEND_API_KEY and MAIL_FROM, else
+ * through book-requests' probe-alert workflow (a repository_dispatch by the App, as
+ * lint-job's), which has the platform's Resend key.
  */
+import { REQUESTS_BOOK, REQUESTS_REPO, appCredentials, budget, ghJson } from '../lib/author.mjs';
+
 const AUTHOR = 'https://author.confused4now.org';
 const BOOK = 'test-proof-of-concept';
 export const STEPS = {
@@ -100,17 +104,26 @@ export async function probeHealth(db) {
   return { last: new Date(row.at).toISOString(), ok: !!row.ok, steps: JSON.parse(row.steps), ms: row.ms };
 }
 
-/** One plain email to the maintainer. Throws if it can't be sent. */
+/** One plain email to the maintainer. Throws if it can't be sent (or handed to book-requests). */
+const requestsToken = appCredentials({ contents: 'write' });
 async function sendMail(env, subject, lines) {
-  if (!env.RESEND_API_KEY || !env.MAIL_FROM || !env.MEMBERS) throw new Error('mail not configured');
+  if (!env.MEMBERS) throw new Error('mail not configured');
   const id = String(env.MAINTAINER_MEMBER_IDS ?? '').split(',')[0].trim();
   const to = (await env.MEMBERS.prepare('SELECT email FROM members WHERE id = ?1').bind(id).first())?.email;
   if (!to) throw new Error('no maintainer email');
+  const text = lines.join('\n\n');
+  if (!env.RESEND_API_KEY || !env.MAIL_FROM) {
+    const { token } = await requestsToken(REQUESTS_BOOK, 'probe');
+    await ghJson(`/repos/${REQUESTS_REPO}/dispatches`, token, budget(10_000), {
+      method: 'POST', body: { event_type: 'probe-alert', client_payload: { to, subject, text } },
+    });
+    return;
+  }
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     signal: AbortSignal.timeout(10_000),
     headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, text: lines.join('\n\n') }),
+    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, text }),
   });
   if (!res.ok) throw new Error(`Resend answered ${res.status}`);
 }
