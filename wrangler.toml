@@ -56,3 +56,6 @@ GITHUB_OAUTH_CLIENT_ID = "Ov23li2HSqm1hbY1ui7r"
 # without that member's sign-in. To add one, add the id here; merging deploys it
 # (worker.yml), never a dashboard edit (a deploy would undo that).
 MAINTAINER_MEMBER_IDS = "ab738d332e"
+# "on": the five-minute jobs ask the author site to send the reader-item digests that
+# are due (lib/member.mjs nudgeDigests). Anything else: off.
+DIGEST = "on"

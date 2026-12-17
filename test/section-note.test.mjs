@@ -113,3 +113,11 @@ test('an anchored suggestion keeps the text it started from in its fence (the re
   const n = await call({ body: { ...NOTE, note: true, anchor: ANCHOR } });
   assert.equal(parseSuggestion({ ...n.issue, number: 2, state: 'open', labels: n.issue.labels.map((name) => ({ name })) }).original, '');
 });
+
+test('urgent (17 Dec 2026): only a literal true adds the `urgent` label, on a page or paragraph note or a suggestion', async () => {
+  const labels = async (body) => (await call({ body })).issue.labels;
+  assert.deepEqual(await labels({ ...VALID, urgent: true }), ['suggested-edit', 'needs-triage', 'urgent']);
+  assert.deepEqual(await labels({ ...NOTE, note: true, urgent: true }), ['needs-triage', 'section-note', 'urgent']);
+  assert.deepEqual(await labels({ ...NOTE, urgent: true }), ['suggested-edit', 'needs-triage', 'section-note', 'urgent']);
+  for (const urgent of ['true', 1, 'yes', false, null]) assert.deepEqual(await labels({ ...VALID, urgent }), ['suggested-edit', 'needs-triage'], JSON.stringify(urgent));
+});

@@ -28,6 +28,8 @@
  *   /api/github-auth): if it is genuine and for this book, the issue names the
  *   reader as @login, so GitHub tells them when it is closed; otherwise it is
  *   ignored and the note is the name's alone.
+ *   Any item may carry urgent: true (the reader ticked "This is urgent"): it gets the
+ *   label `urgent`, and the authors are emailed at once, not in their daily digest.
  *
  *   No email: the issue shows the name, and nothing else used an address. A body
  *   that still carries `email` (a page built before 6 Oct 2026) is accepted, and
@@ -71,6 +73,7 @@ const LABEL_DEFAULTS = {
   'suggested-edit': { color: '0e8a16', description: 'Reader-submitted edit from the suggest-an-edit form' },
   'needs-triage': { color: 'fbca04', description: 'Not yet reviewed by an editor' },
   'section-note': { color: 'c5def5', description: 'A reader\'s note on one paragraph' },
+  urgent: { color: 'b60205', description: 'A reader marked this urgent: the authors are emailed at once' },
 };
 
 const MAX_SUGGESTION = 5000;
@@ -163,6 +166,8 @@ function validate(body) {
     if (anchor) data.anchor = anchor;
     if (body.note === true) data.note = true;
   }
+  // Urgent skips the authors' daily digest: only a literal true counts.
+  if (body.urgent === true) data.urgent = true;
   return { ok: true, data };
 }
 
@@ -261,8 +266,10 @@ function buildIssueBody(book, { name, suggestion, reasoning, path, paragraph, pa
 /** @returns {Promise<string>} the html_url of the new issue. */
 async function createIssue(book, token, data) {
   // A note is a note, not a suggested edit: needs-triage and section-note only.
-  const labels = data.note ? ['needs-triage', 'section-note'] : data.paragraph ? [...LABELS, 'section-note'] : LABELS;
-  const res = await withLabels(book.content.repo, token, LABEL_DEFAULTS, () => githubFetch(`/repos/${book.content.repo}/issues`, {
+  const labels = [...(data.note ? ['needs-triage', 'section-note'] : data.paragraph ? [...LABELS, 'section-note'] : LABELS), ...(data.urgent ? ['urgent'] : [])];
+  // On a missing label, only the ones this item uses are made.
+  const defaults = Object.fromEntries(labels.map((l) => [l, LABEL_DEFAULTS[l]]));
+  const res = await withLabels(book.content.repo, token, defaults, () => githubFetch(`/repos/${book.content.repo}/issues`, {
     token,
     method: 'POST',
     body: {

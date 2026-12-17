@@ -22,6 +22,8 @@
  *                                               Missing (a page built before it): the
  *                                               Summary says "(no summary given)".
  *     title, description                        (title: optional head of the PR title)
+ *     urgent                                    (optional; only true counts: the label
+ *                                               `urgent`, the authors emailed at once)
  *     identity                                  (from /api/github-auth), or
  *     name, email, website                      (anonymous, only with
  *                                               PROPOSE_EDIT_ANONYMOUS=on; website
@@ -80,6 +82,12 @@ const SIGN_IN = Boolean(
 const LABEL_DEFAULTS = {
   'proposed-edit': { color: '1d76db', description: 'Reader edit from the in-site editor' },
   'needs-triage': { color: 'fbca04', description: 'Not yet reviewed by an editor' },
+  urgent: { color: 'b60205', description: 'A reader marked this urgent: the authors are emailed at once' },
+};
+/** The labels one proposal carries, and only their defaults (made on a missing-label 422). */
+const labelsFor = (data) => {
+  const labels = ['proposed-edit', 'needs-triage', ...(data.urgent ? ['urgent'] : [])];
+  return { labels, defaults: Object.fromEntries(labels.map((l) => [l, LABEL_DEFAULTS[l]])) };
 };
 
 const MAX_CONTENT = 400_000; // characters; chapters are well under this
@@ -371,6 +379,8 @@ function validate(body, origin) {
   if (!SHA_RE.test(baseSha)) return reject('validation: baseSha', GENERIC);
 
   const data = { mode, path, baseSha };
+  // Urgent skips the authors' daily digest: only a literal true counts.
+  if (body.urgent === true) data.urgent = true;
   if (mode === 'page') {
     if (typeof body.content !== 'string') return reject('validation: content missing', GENERIC);
     if (body.content.length > MAX_CONTENT) return reject('validation: content too long', 'That page is too long to send from here.');
@@ -477,9 +487,10 @@ async function openPullRequest(book, token, left, current, newText, data, tag) {
 
     // Labels are cosmetic: never let them fail a PR that exists.
     try {
-      const labelled = await withLabels(repo, token, LABEL_DEFAULTS, () => gh(`/repos/${repo}/issues/${opened.number}/labels`, token, left, {
+      const { labels, defaults } = labelsFor(data);
+      const labelled = await withLabels(repo, token, defaults, () => gh(`/repos/${repo}/issues/${opened.number}/labels`, token, left, {
         method: 'POST',
-        body: { labels: Object.keys(LABEL_DEFAULTS) },
+        body: { labels },
       }), LABEL_BUDGET_MS);
       if (!labelled.ok) console.warn(`labels: GitHub returned ${labelled.status} ${tag}`);
     } catch (err) {
@@ -509,12 +520,13 @@ async function fileFallbackIssue(book, token, left, current, data) {
       ? lineDiff(toLf(data.original), toLf(data.replacement))
       : lineDiff(before ?? current.text ?? '', toLf(data.content));
 
-  const res = await withLabels(book.content.repo, token, LABEL_DEFAULTS, () => gh(`/repos/${book.content.repo}/issues`, token, left, {
+  const { labels, defaults } = labelsFor(data);
+  const res = await withLabels(book.content.repo, token, defaults, () => gh(`/repos/${book.content.repo}/issues`, token, left, {
     method: 'POST',
     body: {
       title: `Proposed edit (needs a hand): ${data.path}`,
       body: issueBody(book, current.branch, data, diff),
-      labels: Object.keys(LABEL_DEFAULTS),
+      labels,
     },
   }), LABEL_BUDGET_MS);
   if (!res.ok) throw await fail('fallback issue', res);

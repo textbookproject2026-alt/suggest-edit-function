@@ -216,7 +216,10 @@ test('mode=item: a reader item the App opened or attributed, labelled; anything 
   assert.equal(ok.statusCode, 200);
   assert.deepEqual([ok.payload.kind, ok.payload.number, ok.payload.summary, ok.payload.paragraph], ['note', note, 'This needs a source.', { n: 4, url: 'https://b.example/chapters/one#p4' }]);
   assert.deepEqual([ok.payload.state, ok.payload.merged, ok.payload.accepted, ok.payload.files], ['open', false, false, ['chapters/one.md']]);
+  assert.equal(ok.payload.urgent, false);
   assert.equal((await get({ book: BOOK.slug, mode: 'item', number: String(byApp) })).statusCode, 200);
+  const urgent = gh.addIssue(REPO, { title: 'Note', body: NOTE_BODY, labels: [{ name: 'suggested-edit' }, { name: 'urgent' }], user: { login: 'someone', type: 'User' } });
+  assert.equal((await get({ book: BOOK.slug, mode: 'item', number: String(urgent) })).payload.urgent, true);
   for (const n of [unlabelled, plain, 99999]) assert.equal((await get({ book: BOOK.slug, mode: 'item', number: String(n) })).statusCode, 404, `#${n}`);
   assert.equal((await get({ book: 'nope', mode: 'item', number: '1' })).statusCode, 404);
   assert.equal((await get({ book: BOOK.slug, mode: 'item', number: 'x' })).statusCode, 404);

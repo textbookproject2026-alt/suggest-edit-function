@@ -4,7 +4,7 @@
 // code (authorise, booksFor, commitAuthor, byline) runs as shipped.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AUTHOR_SITE_ORIGIN, bindingOf, bookOfRequest, canonicalQuery, notifyAuthors } from '../lib/member.mjs';
+import { AUTHOR_SITE_ORIGIN, bindingOf, bookOfRequest, canonicalQuery, notifyAuthors, nudgeDigests } from '../lib/member.mjs';
 import { withBookPeople, membersOf } from '../author/author-sync.js';
 
 const { authorise, booksFor, commitAuthor, byline } = await import('../lib/author.mjs');
@@ -210,4 +210,17 @@ test('a signed (v2) assertion: accepted for its own request only, with no fetch'
     globalThis.fetch = real;
     delete process.env.ASSERTION_SECRET;
   }
+});
+
+test('nudgeDigests: only with DIGEST "on"; a POST to the author site\'s digest; never throws, one line back', async () => {
+  const calls = [];
+  const answer = (status, body) => async (url, opts) => (calls.push([url, opts.method]), new Response(JSON.stringify(body), { status }));
+  assert.equal(await nudgeDigests({}, answer(200, {})), 'digest: off');
+  assert.equal(await nudgeDigests({ DIGEST: 'yes' }, answer(200, {})), 'digest: off');
+  assert.equal(calls.length, 0);
+  assert.equal(await nudgeDigests({ DIGEST: 'on' }, answer(200, { ok: true, sent: 2, due: 3 })), 'digest: sent 2 of 3 due');
+  assert.deepEqual(calls[0], [`${AUTHOR_SITE_ORIGIN}/api/internal/digest`, 'POST']);
+  assert.equal(await nudgeDigests({ DIGEST: 'on' }, answer(200, { ok: true, sent: 0, why: 'too early' })), 'digest: too early');
+  assert.equal(await nudgeDigests({ DIGEST: 'on' }, answer(503, {})), 'digest: HTTP 503');
+  assert.equal(await nudgeDigests({ DIGEST: 'on' }, async () => { throw new Error('down'); }), 'digest: error down');
 });
