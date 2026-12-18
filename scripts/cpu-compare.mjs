@@ -3,7 +3,10 @@
  * (worker.yml): cpu-bench.mjs run in turn on each (BENCH_OUT), several times, and per
  * endpoint the median of the runs' first-request figures (est. Cloudflare ms, each run
  * scaled by its own reference workload, so a runner that drifts moves both alike).
- * Exits 1 if any endpoint is more than LIMIT (default 15%) slower than on main.
+ * Exits 1 if any endpoint is more than LIMIT (default 40%) slower than on main. 40%:
+ * main measured against itself on the CI runner (18 Dec 2026, three runs) moved a
+ * platform-test-book endpoint by up to 34% (health 1.24 -> 1.66 ms) in one run and
+ * under 5% in the others, so 15% failed sound code; 40% still catches a real slowdown.
  * Endpoints main doesn't have, or answers with another status (another code path:
  * main's 503 hand-off against this branch's work, say), are listed, not compared.
  *
@@ -11,7 +14,7 @@
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 
-const LIMIT = Number(process.env.CPU_COMPARE_LIMIT ?? 0.15);
+const LIMIT = Number(process.env.CPU_COMPARE_LIMIT ?? 0.4);
 
 export function compare(baseRuns, headRuns, limit = LIMIT) {
   const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
