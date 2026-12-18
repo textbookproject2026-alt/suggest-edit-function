@@ -205,6 +205,10 @@ test('attribution and an open item, as the panel shows them', () => {
   assert.equal(item.summary, 'Update one.md', 'no summary: the title');
   // The platform's own account is never the reader (13 Oct).
   assert.equal(openItem({ number: 8, body: '**Submitted by:** @textbookproject2026-alt (signed in with GitHub)' }, 'note').who, null);
+  // A note says its words, not the title's file path (History v2), and nothing like Claude is a reader.
+  const note = openItem({ number: 9, title: 'Note on ¶1: chapters/chapter-01.md', body: '### Comment\n\n```text\nThis line needs a source.\n```\n\n**Submitted by:** `Claude (test)`' }, 'note');
+  assert.equal(note.summary, 'This line needs a source.');
+  assert.equal(note.who, null);
 });
 
 test('mode=item: a reader item the App opened or attributed, labelled; anything else is 404 (batch 2b notify)', async () => {
