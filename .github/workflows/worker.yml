@@ -77,7 +77,8 @@ jobs:
       # A pull request: against main, in this job on this runner. main is checked out
       # beside it and both are measured with this branch's bench (main's own fixtures),
       # five times each, taking turns which goes first; per endpoint the median of the
-      # runs. More than 15% slower than main fails (scripts/cpu-compare.mjs). The
+      # runs. More than 40% slower than main fails (scripts/cpu-compare.mjs, which says
+      # why 40%: main against itself here moved an endpoint by up to 34%). The
       # absolute figures are printed from the first run, as warnings.
       - uses: actions/checkout@v6
         if: github.event_name == 'pull_request'
@@ -86,7 +87,7 @@ jobs:
           path: base
           persist-credentials: false
 
-      - name: CPU against main (same runner, 5 runs each, more than 15% slower fails)
+      - name: CPU against main (same runner, 5 runs each, more than 40% slower fails)
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
