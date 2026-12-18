@@ -318,9 +318,12 @@ GitHub-style editor on the book's own page. This is its back end.
 
 ---
 
-## Page history (`/api/page-revision`)
+## History (`/api/page-revision`)
 
-The book sites' **Page history** (quartz-edition-extras' edit-on-github). A page's
+The book sites' **History** page (quartz-book's `/history`, quartz-edition-extras'
+edit-on-github: Compare with, Read this version). A note's summary is its own words
+(its `### Comment`), never the issue title's file path; nothing named like "Claude"
+is ever a reader. A page's
 versions (one per publish) are built into the site by quartz-book's `history.json`;
 this endpoint serves their texts when a reader opens one:
 `GET /api/page-revision?book=<slug>&sha=<commit>&path=<file>` → the file before and

@@ -222,7 +222,7 @@ export function openItem(item, kind) {
   const para = /^\*\*Where:\*\* (?:\[)?¶(\d+)/m.exec(body)?.[1];
   const summary = kind === 'edit'
     ? fenced(body, 'Summary') || String(item.title ?? '').replace(/^(?:Update|Edit ¶\d+ of) [^:]+: /, '')
-    : fenced(body, 'Suggested edit') || String(item.title ?? '');
+    : fenced(body, 'Suggested edit') || fenced(body, 'Comment') || String(item.title ?? '');
   return {
     kind,
     number: item.number,
