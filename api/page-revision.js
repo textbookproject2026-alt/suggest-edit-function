@@ -426,7 +426,7 @@ async function item(req, res, q) {
     return send(res, 200, {
       number: one.number, kind: one.kind, url: one.url, summary: one.summary, state: it.state, created: it.created_at,
       who: one.who, files: one.files, closed: it.closed_at ?? null, merged: Boolean(it.pull_request?.merged_at),
-      reason: it.state_reason ?? null, accepted: labels.includes('accepted'),
+      reason: it.state_reason ?? null, accepted: labels.includes('accepted'), urgent: labels.includes('urgent'),
       ...(where ? { paragraph: { n: Number(where[1]), url: where[2] } } : {}),
     });
   } catch (err) {

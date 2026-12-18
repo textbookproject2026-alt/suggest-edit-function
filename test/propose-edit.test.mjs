@@ -524,3 +524,32 @@ test('GET ?pending=1: open proposals on this page, by the replaced text\'s key o
   assert.deepEqual(r.payload.pending, [{ paragraph: 2, original: 'abc', url: 'u1' }, { paragraph: 3, original: null, url: 'u2' }]);
   assert.equal(r.headers['cache-control'], 'no-store');
 });
+
+test('urgent (17 Dec 2026): only a literal true adds the `urgent` label, on the PR and on the fallback issue; a 422 makes only the labels used', async () => {
+  for (const [urgent, want] of [[true, ['proposed-edit', 'needs-triage', 'urgent']], ['true', ['proposed-edit', 'needs-triage']], [1, ['proposed-edit', 'needs-triage']]]) {
+    resetGitHub();
+    const r = await call({ body: { ...para(), urgent } });
+    assert.equal(r.statusCode, 201);
+    assert.deepEqual(gh.labelled[0].labels, want, JSON.stringify(urgent));
+  }
+  resetGitHub({ text: TEXT0.replace('Second paragraph, recieve.', 'Rewritten.') });
+  const moved = await call({ body: { ...para(), urgent: true } });
+  assert.equal(moved.payload.fallback, true);
+  assert.deepEqual(gh.issues[0].labels, ['proposed-edit', 'needs-triage', 'urgent']);
+  resetGitHub();
+  const saved = globalThis.fetch;
+  const made = [];
+  let first = true;
+  globalThis.fetch = async (url, opts = {}) => {
+    if (String(url).endsWith('/issues/7/labels') && first) { first = false; return json(422, { message: 'Validation Failed' }); }
+    if (String(url).endsWith(`/repos/${REPO}/labels`)) { made.push(JSON.parse(opts.body)); return json(201, {}); }
+    return saved(url, opts);
+  };
+  try {
+    await call({ body: { ...para(), urgent: true } });
+  } finally {
+    globalThis.fetch = saved;
+  }
+  assert.deepEqual(made.map((l) => l.name), ['proposed-edit', 'needs-triage', 'urgent']);
+  assert.equal(made[2].color, 'b60205');
+});

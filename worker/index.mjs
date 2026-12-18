@@ -15,6 +15,7 @@ import { platform } from '../lib/platform.mjs';
 import { serve } from './adapter.mjs';
 import { CPU_LIVE, EVERY_FIVE, backstop, event, health, isWrite, refreshIfStale, startCpuLive, sweep, write, writeStatus } from './writes.mjs';
 import { probe } from './probe.mjs';
+import { nudgeDigests } from '../lib/member.mjs';
 
 // Every route is imported here, up front. Cloudflare evaluates this before the first
 // request and doesn't count it in any request's CPU time (measured 11 Oct: a fresh
@@ -218,7 +219,9 @@ export async function periodic(env, source) {
       if (refresh) console.log('refresh: heartbeat stale, refresh started');
       const probed = await probe(env).catch((err) => `probe: error ${err?.message}`);
       console.log(probed);
-      return `waiting=${n} refresh=${refresh ? 'started' : 'no'} ${probed} (${source})`;
+      const digest = await nudgeDigests(env);
+      if (digest !== 'digest: off') console.log(digest);
+      return `waiting=${n} refresh=${refresh ? 'started' : 'no'} ${probed}${digest === 'digest: off' ? '' : ` ${digest}`} (${source})`;
     }, now);
     return detail;
   });
