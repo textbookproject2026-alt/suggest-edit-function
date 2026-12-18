@@ -281,3 +281,27 @@ test('kept in KV (the Worker): Show changes kept for good, and Compare from each
     platform.cache = null;
   }
 });
+
+test('mode=version: a page as it was at any public commit, rendered, kept for good; Compare across a move with bpath', async () => {
+  const one = await get({ book: BOOK.slug, mode: 'version', sha: v1, path: PAGE });
+  assert.equal(one.statusCode, 200);
+  assert.deepEqual(one.payload, { sha: v1, path: PAGE, html: `<p>${forPreview('# One\n\nFirst words.\n').length}</p>` });
+  assert.match(one.headers['cache-control'], /immutable/);
+  // A commit that didn't change the page still shows it as it was then.
+  const other = gh.commitFiles(REPO, LIVE, { 'index.md': '# Book, again\n' }, { message: 'front page' });
+  const same = await get({ book: BOOK.slug, mode: 'version', sha: other, path: PAGE });
+  assert.equal(same.statusCode, 200);
+  assert.equal(same.payload.html, `<p>${forPreview('# One\n\nBest words.\n').length}</p>`);
+  // Not there then: no html. Not public, or not valid: refused.
+  assert.equal((await get({ book: BOOK.slug, mode: 'version', sha: v1, path: 'chapters/none.md' })).payload.html, '');
+  assert.equal((await get({ book: BOOK.slug, mode: 'version', sha: draftsOnly, path: PAGE })).statusCode, 404);
+  assert.equal((await get({ book: BOOK.slug, mode: 'version', sha: 'nope', path: PAGE })).statusCode, 400);
+  assert.equal((await get({ book: BOOK.slug, mode: 'version', sha: v1, path: '../x' })).statusCode, 400);
+  assert.equal((await get({ book: 'no-such-book', mode: 'version', sha: v1, path: PAGE })).statusCode, 404);
+  // Compare when the page has moved: the older version read at its old path.
+  const moved = gh.commitFiles(REPO, LIVE, { 'chapters/uno.md': '# One\n\nBest words, moved.\n', [PAGE]: null }, { message: 'move' });
+  const cmp = await get({ book: BOOK.slug, sha: moved, base: v3, path: 'chapters/uno.md', bpath: PAGE });
+  assert.equal(cmp.statusCode, 200);
+  assert.deepEqual([cmp.payload.before, cmp.payload.after], ['# One\n\nBest words.\n', '# One\n\nBest words, moved.\n']);
+  assert.equal((await get({ book: BOOK.slug, sha: moved, base: v3, path: 'chapters/uno.md', bpath: '../x' })).statusCode, 400);
+});

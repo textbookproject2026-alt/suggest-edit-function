@@ -3,8 +3,8 @@
  * (batch 2d), and writes it to the c4n-api-cache KV namespace (lib/kv-cache.mjs): for
  * each book on the platform, its History lists (open, declined), the "a reader" names
  * its history.json asks for, and every page of its drafts branch as the editor loads
- * it, and each version its history.json lists as Show changes answers it (and its text,
- * for Compare), at most WARM_PER_RUN new ones a run. Each key is written only when what it holds changed (free-plan KV: 1,000 writes
+ * it, and the text of each version its history.json lists (what Changes, Compare and
+ * Read this version start from), at most WARM_PER_RUN new ones a run. Each key is written only when what it holds changed (free-plan KV: 1,000 writes
  * a day), then HEARTBEAT is stamped, which keeps everything written current for the
  * Worker (FRESH_MS). Run by refresh.yml: every 15 minutes, after a book's build, and
  * by hand. Here, not on the Worker, so none of it counts against the Worker's CPU.
@@ -15,7 +15,7 @@
 import { REGISTRY, appCredentials, blobTexts, budget, ghJson, encodePath } from '../lib/author.mjs';
 import { declinedItems } from '../lib/declined.mjs';
 import { HEARTBEAT, cacheKeys } from '../lib/kv-cache.mjs';
-import pageRevision, { branchesOf, openItems, revKey, textKey } from '../api/page-revision.js';
+import { branchesOf, openItems, text, textKey } from '../api/page-revision.js';
 
 const [only] = process.argv.slice(2);
 const { CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CACHE_ID } = process.env;
@@ -25,10 +25,10 @@ const appToken = appCredentials({ contents: 'read', pull_requests: 'read', issue
 const MAX_SOURCE_BYTES = 1024 * 1024; // propose-edit's: a larger page isn't kept, the GET says so itself
 const MAX_NAMES = 30; // page-revision's MAX_SHAS
 // New versions kept per run, across all books: free-plan KV allows 1,000 writes a day;
-// each version is two, plus the run's index write, and the heartbeat takes 96. Two a
-// run is ~580 writes a day while the platform's history fills (a few days, once; newest
+// each version is one, plus the run's index write, and the heartbeat takes 96. Four a
+// run is ~480 writes a day while the platform's history fills (a few days, once; newest
 // first, live books first), then only new versions.
-const WARM_PER_RUN = 2;
+const WARM_PER_RUN = 4;
 let writes = 0;
 let warmed = 0;
 
@@ -64,28 +64,26 @@ const historyOf = async (book) => {
   return res.ok ? res.json().catch(() => null) : null;
 };
 
-/** Show changes for each listed version not kept yet, worked out by page-revision itself, here. */
-async function versions(book, h) {
+/** A history.json's versions, as { sha, path, date } (version 2: each page's versions; version 1: published and drafts). */
+const versionsOf = (h) => (h?.pages ?? []).flatMap((p) => [...(p.versions ?? []), ...(p.published ?? []), ...(p.drafts ?? [])]
+  .map((e) => ({ sha: e.sha, path: e.path ?? p.source, date: String(e.date ?? '') })));
+
+/** Each listed version's text not kept yet: Changes and Compare are two kept texts, Read one. */
+async function versions(book, h, token) {
   const repo = book.content.repo;
   // Which versions are kept: one small key, not a KV listing (1,000 a day on the free plan).
   const indexKey = `rev-index:${repo}`;
   const have = new Set((await kvGet(indexKey))?.value ?? []);
-  const todo = (h?.pages ?? []).flatMap((p) => [...(p.published ?? []), ...(p.drafts ?? [])].map((e) => ({ sha: e.sha, path: e.path ?? p.source, date: String(e.date ?? '') })))
+  const todo = versionsOf(h)
     .filter((v) => /^[0-9a-f]{40}$/.test(v.sha ?? '') && v.path && !have.has(`${v.sha}:${v.path}`))
     .sort((a, b) => b.date.localeCompare(a.date));
   let done = 0;
   for (const v of todo) {
     if (warmed >= WARM_PER_RUN) break;
-    const res = { headers: {}, statusCode: 0, body: '', setHeader() {}, status(c) { this.statusCode = c; return this; }, json(p) { this.body = JSON.stringify(p); }, end(b) { this.body = b ?? ''; } };
-    const url = `/api/page-revision?book=${encodeURIComponent(book.slug)}&sha=${v.sha}&path=${encodeURIComponent(v.path)}`;
-    await pageRevision({ method: 'GET', url, query: Object.fromEntries(new URL(url, 'https://x.invalid').searchParams), headers: { 'x-forwarded-for': `10.0.${warmed >> 8}.${warmed & 255}` } }, res);
     warmed += 1;
-    if (res.statusCode !== 200) continue; // a version that isn't public (yet): asked again next run
-    const answer = JSON.parse(res.body);
-    await kvPut([
-      { key: revKey(repo, v.sha, v.path), value: res.body },
-      { key: textKey(repo, v.sha, v.path), value: JSON.stringify({ branch: answer.branch, text: answer.after }) },
-    ]);
+    const t = await text(repo, v.path, v.sha, token, budget(20_000)).catch(() => null);
+    if (t === null) continue; // asked again next run
+    await kvPut([{ key: textKey(repo, v.sha, v.path), value: JSON.stringify({ branch: 'live', text: t }) }]);
     have.add(`${v.sha}:${v.path}`);
     done += 1;
   }
@@ -95,7 +93,9 @@ async function versions(book, h) {
 
 /** The names the book's History panels ask for: every "a reader" commit in its history.json. */
 async function names(book, token, h) {
-  const shas = [...new Set((h?.pages ?? []).flatMap((p) => [...(p.published ?? []), ...(p.drafts ?? [])])
+  const shas = [...new Set((h?.pages ?? []).flatMap((p) => [
+    ...(p.versions ?? []).flatMap((v) => v.changes ?? []), ...(p.waiting ?? []), ...(p.published ?? []), ...(p.drafts ?? []),
+  ])
     .filter((e) => e?.who === 'a reader' && /^[0-9a-f]{40}$/.test(e.sha ?? '')).map((e) => e.sha))];
   const out = {};
   for (let i = 0; i < shas.length; i += MAX_NAMES) {
@@ -152,7 +152,7 @@ for (const book of books) {
       await keep(cacheKeys.declined(book.slug), declined) && 'declined',
       await keep(cacheKeys.names(book.slug), named) && 'names',
     ].filter(Boolean);
-    console.log(`${book.slug}: ${open.length} open, ${declined.length} declined, ${Object.keys(named).length} names; ${await sources(book, token)}; ${await versions(book, h)}; changed: ${lists.join(', ') || 'none'}`);
+    console.log(`${book.slug}: ${open.length} open, ${declined.length} declined, ${Object.keys(named).length} names; ${await sources(book, token)}; ${await versions(book, h, token)}; changed: ${lists.join(', ') || 'none'}`);
   } catch (err) {
     failed += 1;
     console.log(`::warning::${book.slug}: ${err.message}`);

@@ -320,9 +320,9 @@ GitHub-style editor on the book's own page. This is its back end.
 
 ## Page history (`/api/page-revision`)
 
-The book sites' **History** panel (quartz-edition-extras' edit-on-github). The list of a
-page's revisions is built into the site by quartz-book from `git log --follow`; this
-endpoint serves one revision when a reader opens it:
+The book sites' **Page history** (quartz-edition-extras' edit-on-github). A page's
+versions (one per publish) are built into the site by quartz-book's `history.json`;
+this endpoint serves their texts when a reader opens one:
 `GET /api/page-revision?book=<slug>&sha=<commit>&path=<file>` → the file before and
 after, the page as it was (rendered by GitHub's markdown API), and, for an anonymous
 in-site proposal, the name its pull request gives. The header comment has the contract.
@@ -334,7 +334,12 @@ asks once when the list opens. Live-branch commits only; cached at the edge for 
 one call counts once against the per-IP limit.
 
 `GET /api/page-revision?book=<slug>&sha=<commit>&base=<commit>&path=<file>` → the page
-at `base` and at `sha` (`status: "compared"`): the panel's **Compare**.
+at `base` and at `sha` (`status: "compared"`): the panel's **Changes** and **Compare**.
+`&bpath=<file>` reads `base` at the page's old path when it has moved since.
+
+`GET /api/page-revision?book=<slug>&mode=version&sha=<commit>&path=<file>` → `{ sha,
+path, html }`: the page as it was at any public commit, rendered, for **Read** (the old
+version in the book's own layout, at `?version=<id>`). Kept for good.
 
 `GET /api/history?book=<slug>[&path=<file>]` (a rewrite to `page-revision?mode=open`;
 no new function on the Hobby plan) → `{ items }`: the open `proposed-edit` pull requests
