@@ -28,6 +28,15 @@
  * "compared". Either may be any public version. `html` is "" here (the panel's Compare
  * uses the texts only).
  *
+ * Compare's &bpath=<file> is the page's path at `base` when it has moved since (the
+ * book's history.json says so); without it both are read at `path`.
+ *
+ * GET /api/page-revision?book=<slug>&mode=version&sha=<commit>&path=<file> — one page as
+ * it was at one public commit, rendered, for Read this version (history redesign, 18 Dec
+ * 2026): the old version shown in the book's own layout at ?version=<id>.
+ *   -> 200 { sha, path, html }   html: GitHub's rendering, as Show changes'; "" where the
+ *        page didn't exist then. The client sanitises it again. Kept for good (KV, edge).
+ *
  * GET /api/history?book=<slug>[&path=<file>] (vercel.json rewrites it here, as
  * mode=open) — what is proposed and not yet decided, for the History panel's and the
  * book's /history "Being edited" band (batch 2a): the open proposed-edit pull
@@ -78,6 +87,8 @@ const DECLINED_TTL_MS = 120_000;
 export const revKey = (repo, sha, path, base) => `rev:${repo}:${sha}:${base ?? ''}:${path}`;
 /** One page at one public commit, { branch, text }: Compare is two of them (kept like revKey). */
 export const textKey = (repo, sha, path) => `text:${repo}:${sha}:${path}`;
+/** One page rendered at one public commit (mode=version), kept like revKey. */
+export const versionKey = (repo, sha, path) => `ver:${repo}:${sha}:${path}`;
 const keptText = async (repo, sha, path) => (platform.cache ? platform.cache.get(textKey(repo, sha, path), 'json').catch(() => null) : null);
 const keepText = (repo, sha, path, value) => platform.cache?.put(textKey(repo, sha, path), JSON.stringify(value)).catch((err) => console.error(`kv cache: write of text ${sha.slice(0, 7)} failed (${err?.message})`));
 
@@ -100,7 +111,8 @@ export function proposerName(body) {
   return name ? name.slice(0, MAX_NAME) : null;
 }
 
-async function text(repo, path, ref, token, left) {
+/** A page's text at one commit, "" where it isn't a file there. */
+export async function text(repo, path, ref, token, left) {
   // The raw file: no JSON or base64 to undo.
   const res = await gh(`/repos/${repo}/contents/${encodePath(path)}?ref=${ref}`, token, left, { accept: 'application/vnd.github.raw', allow: [404] });
   // A folder answers with its listing as JSON, raw or not: only a file is raw.
@@ -272,15 +284,18 @@ export default wrap(async (req, res) => {
   const slug = q.get('book') ?? '';
   if (q.get('mode') === 'open') return open(req, res, q);
   if (q.get('mode') === 'item') return item(req, res, q);
+  if (q.get('mode') === 'version') return version(req, res, q);
   const sha = (q.get('sha') ?? '').toLowerCase();
   const path = q.get('path') ?? '';
   const shas = q.has('shas') ? [...new Set((q.get('shas') ?? '').toLowerCase().split(','))] : null;
   const base = q.has('base') ? (q.get('base') ?? '').toLowerCase() : null;
+  // The page's path at `base`, where it has moved since (Compare only).
+  const bpath = base !== null && q.get('bpath') ? q.get('bpath') : path;
   const book = REGISTRY.books.find((b) => b.slug === slug && b.status !== 'retired');
   if (!book) return refuse(res, 404, 'unknown book', 'This book isn’t on the platform.');
   if (shas
     ? !shas.length || shas.length > MAX_SHAS || !shas.every((s) => SHA_RE.test(s))
-    : !SHA_RE.test(sha) || !isSafePath(path) || (base !== null && !SHA_RE.test(base))) return refuse(res, 400, 'bad request', 'That revision link isn’t valid.');
+    : !SHA_RE.test(sha) || !isSafePath(path) || !isSafePath(bpath) || (base !== null && !SHA_RE.test(base))) return refuse(res, 400, 'bad request', 'That revision link isn’t valid.');
   const repo = book.content.repo;
   if (shas) {
     // Kept ahead (refresh.mjs): every "a reader" commit the book's history.json lists.
@@ -290,7 +305,7 @@ export default wrap(async (req, res) => {
       return send(res, 200, { names: Object.fromEntries(shas.map((s) => [s, kept[s]])) });
     }
   }
-  const rk = shas ? null : revKey(repo, sha, path, base);
+  const rk = shas ? null : revKey(repo, sha, bpath === path ? path : `${bpath}>${path}`, base);
   if (rk && platform.cache) {
     // A revision someone opened before: the answer as it was sent, not parsed again.
     const hit = await platform.cache.get(rk).catch(() => null);
@@ -300,7 +315,7 @@ export default wrap(async (req, res) => {
     }
     if (base !== null) {
       // Compare: the two versions' texts, each kept by commit (Show changes and refresh.mjs keep them too).
-      const [b, a] = await Promise.all([keptText(repo, base, path), keptText(repo, sha, path)]);
+      const [b, a] = await Promise.all([keptText(repo, base, bpath), keptText(repo, sha, path)]);
       if (a && b) {
         res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=31536000, immutable');
         return sendKept(res, rk, { sha, base, path, status: 'compared', branch: a.branch, before: b.text, after: a.text, html: '' });
@@ -339,8 +354,8 @@ export default wrap(async (req, res) => {
       if (!where.get(base)) {
         return refuse(res, 404, 'not on the live branch', 'That revision isn’t part of the published book.');
       }
-      const [before, after] = await Promise.all([text(repo, path, base, token, left), text(repo, path, sha, token, left)]);
-      await Promise.all([keepText(repo, base, path, { branch: where.get(base), text: before }), keepText(repo, sha, path, { branch, text: after })]);
+      const [before, after] = await Promise.all([text(repo, bpath, base, token, left), text(repo, path, sha, token, left)]);
+      await Promise.all([keepText(repo, base, bpath, { branch: where.get(base), text: before }), keepText(repo, sha, path, { branch, text: after })]);
       res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=31536000, immutable');
       // No html: the History panel's Compare shows the two texts' diff only (the
       // browser works it out), and rendering a chapter costs a GitHub call and its size twice over.
@@ -384,6 +399,53 @@ export default wrap(async (req, res) => {
       'GitHub couldn’t be reached just now. Please try again in a moment.');
   }
 });
+
+/**
+ * mode=version: one page as it was at one public commit (live or drafts), rendered.
+ * Read this version's text in the book's own layout; the page needn't have changed in
+ * that commit (a version is a publish, which may be a merge).
+ */
+async function version(req, res, q) {
+  const slug = q.get('book') ?? '';
+  const sha = (q.get('sha') ?? '').toLowerCase();
+  const path = q.get('path') ?? '';
+  const book = REGISTRY.books.find((b) => b.slug === slug && b.status !== 'retired');
+  if (!book) return refuse(res, 404, 'unknown book', 'This book isn’t on the platform.');
+  if (!SHA_RE.test(sha) || !isSafePath(path)) return refuse(res, 400, 'bad request', 'That version link isn’t valid.');
+  const repo = book.content.repo;
+  const key = versionKey(repo, sha, path);
+  const hit = platform.cache ? await platform.cache.get(key).catch(() => null) : null;
+  if (hit) {
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=31536000, immutable');
+    return send(res, 200, new RawJson(hit));
+  }
+  if (await isRateLimited(clientIp(req), Date.now())) {
+    res.setHeader('Retry-After', '600');
+    return refuse(res, 429, 'rate limit exceeded', 'Too many versions opened from here in the last hour. Please try again later.');
+  }
+  const tag = `[version ${slug} ${sha.slice(0, 7)} ${path}]`;
+  const left = budget(20_000);
+  let credential;
+  try {
+    credential = await appToken(book, tag);
+    const { token } = credential;
+    const branch = (await branchesOf(book, [sha], token, left)).get(sha);
+    if (!branch) return refuse(res, 404, 'not on the live branch', 'That version isn’t part of the published book.');
+    const kept = await keptText(repo, sha, path);
+    const after = kept ? kept.text : await text(repo, path, sha, token, left);
+    if (!kept) await keepText(repo, sha, path, { branch, text: after });
+    const rendered = after
+      ? await gh('/markdown', token, left, { method: 'POST', body: { text: forPreview(after), mode: 'markdown' } })
+      : null;
+    const html = rendered ? await rendered.text() : '';
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=31536000, immutable');
+    return sendKept(res, key, { sha, path, html });
+  } catch (err) {
+    if (err.status === 401) credential?.refused();
+    console.error(`version: ${err.message} ${tag}`);
+    return refuse(res, err instanceof Refusal ? err.status : 502, `github: ${err.message}`, 'GitHub couldn’t be reached just now. Please try again in a moment.');
+  }
+}
 
 /** The App that opens readers' proposals, notes and suggestions on every book. */
 const READER_APP_LOGIN = 'textbook-suggest-edit[bot]';
