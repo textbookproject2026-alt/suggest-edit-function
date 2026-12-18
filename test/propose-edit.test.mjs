@@ -171,7 +171,12 @@ test('anonymous with no name: "a reader" in the PR, no trailer', async () => {
   assert.ok(!gh.puts[0].message.includes('Proposed-by:'), 'no trailer without a name');
 });
 
-test('the book\'s authors are @mentioned in the pull request, so GitHub emails them; a signed-in author is not', async () => {
+test('the book\'s authors are @mentioned in the pull request, so GitHub emails them; a signed-in author is not', async (t) => {
+  // Every author mentioned, whatever the live registry has (authors opt out there): the
+  // registry entry this function runs with, for this test only.
+  const was = BOOK.mentions_off;
+  BOOK.mentions_off = [];
+  t.after(() => { BOOK.mentions_off = was; });
   resetGitHub();
   const r = await call({ body: para() });
   assert.equal(r.statusCode, 201);

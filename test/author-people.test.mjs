@@ -77,7 +77,7 @@ test('the panel: who has access now, from the registry this function runs, for t
   resetRegistry();
   const r = await list();
   assert.equal(r.statusCode, 200);
-  assert.deepEqual(r.payload, { authors: BOOK.authors, mentionsOff: [], owner: PLATFORM_OWNER, registry: BUNDLE.sha, pending: [] });
+  assert.deepEqual(r.payload, { authors: BOOK.authors, mentionsOff: BOOK.mentions_off ?? [], owner: PLATFORM_OWNER, registry: BUNDLE.sha, pending: [] });
   assert.equal(r.headers['x-registry-version'], BUNDLE.sha);
   assert.equal((await list(STRANGER)).statusCode, 403);
   assert.equal((await change('add', 'NewPerson', STRANGER)).statusCode, 403);
@@ -198,7 +198,8 @@ test('withAuthors rewrites one line in the file\'s own style, and refuses a book
 });
 
 test('mentions: an author turns @mentions on new suggestions off for themselves, and on again; never for someone else', async () => {
-  resetRegistry();
+  // Everyone mentioned to start with, whatever the live registry has (authors opt out there).
+  resetRegistry((reg) => { reg.books.find((b) => b.slug === SLUG).mentions_off = []; });
   const before = gh.textAt(REGISTRY_REPO, gh.repo(REGISTRY_REPO).refs.get('main'), 'registry.json');
   const OWNER = { login: 'textbookproject2026-alt', id: 1, name: 'Owner' };
   assert.equal((await change('mentions-off', 'BrandonAndCaroline', OWNER)).statusCode, 403, 'not for another author');
