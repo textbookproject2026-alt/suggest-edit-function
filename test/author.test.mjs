@@ -1638,3 +1638,23 @@ test('a note resolved from the margin: thanked, closed as completed (credited); 
   const bug = gh.addIssue(REPO, { title: 'Build broke', labels: [{ name: 'bug' }] });
   assert.equal((await call(act, { body: { book: BOOK.slug, action: 'note-resolve', number: bug } })).statusCode, 404);
 });
+
+test('publish a chapter with the drafts far ahead: its commits found in a couple of GraphQL requests, not one per commit (the 50-subrequest limit)', async () => {
+  resetBook();
+  // 60 drafts commits, every third one touching chapter 3.
+  for (let i = 0; i < 60; i++) {
+    const touch = i % 3 === 0;
+    gh.commitFiles(REPO, DRAFTS, touch ? { [CH3_PATH]: `${CH3}\nEdit ${i}.\n` } : { [`notes/n${i}.md`]: `# Note ${i}\n` }, { message: `Commit ${i}` });
+  }
+  gh.state.carriedQueries = 0;
+  const calls = gh.state.calls.length;
+  const r = await publishOne(CH3_PATH);
+  assert.equal(r.statusCode, 200, JSON.stringify(r.payload));
+  // Well under the Worker's 50 (one REST call per commit made it 60 more than this).
+  assert.ok(gh.state.calls.length - calls < 25, `${gh.state.calls.length - calls} GitHub calls`);
+  assert.equal(gh.state.carriedQueries, 2, '60 commits, 40 to a request');
+  const named = [...gh.state.autoMerge.at(-1).b.matchAll(/^Publishes-commit: ([0-9a-f]{40})$/gm)].map((m) => m[1]);
+  assert.equal(named.length, 20);
+  for (const sha of named) assert.match(gh.repo(REPO).commits.get(sha).message, /^Commit (\d+)$/);
+  assert.ok(named.every((sha) => Number(/\d+/.exec(gh.repo(REPO).commits.get(sha).message)[0]) % 3 === 0));
+});
