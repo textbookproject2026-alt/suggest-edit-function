@@ -85,7 +85,7 @@ async function keep(key, response) {
   await caches.default.put(key, copy);
 }
 
-/** What the browser sees, as on Vercel: no s-maxage, and Vercel's default when unset. */
+/** What the browser sees: no s-maxage, and `public, max-age=0, must-revalidate` when unset (Vercel's default, kept). */
 function forClient(response, version) {
   const out = new Response(response.body, response);
   // Which deployed version answered (scripts/measure-load.mjs waits for a new one).

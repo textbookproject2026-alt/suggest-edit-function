@@ -141,10 +141,10 @@ database `c4n-api`, applies `migrations/`, runs `wrangler deploy`, and waits for
   once opened (`rev:` keys): a commit never changes. All of this costs the Worker's CPU
   only on a miss; the refresh runs in GitHub Actions.
 
-**Edge cache, as on Vercel.** A GET answered 200 with `s-maxage=N` (history 90 s,
+**Edge cache.** A GET answered 200 with `s-maxage=N` (history 90 s,
 revisions up to a year) is kept N seconds in Cloudflare's cache per data centre, keyed by
 URL and Origin, and served without running a handler; the browser never sees
-`s-maxage`. A response with no `Cache-Control` gets Vercel's default.
+`s-maxage`. A response with no `Cache-Control` reaches the browser as `public, max-age=0, must-revalidate`.
 
 **Checking it.** `contract.yml` (by hand) runs `scripts/contract.mjs`: the same
 read-only requests to two hosts, comparing status, the handlers' headers and the JSON;
