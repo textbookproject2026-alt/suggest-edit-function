@@ -1,5 +1,13 @@
 # Abuse testing — `POST /api/suggest-edit`
 
+> **Record, not a runbook (19 Dec 2026).** This pass ran in October 2026 against the
+> function's Vercel deployment (`suggest-edit-function.vercel.app`), which was retired on
+> 14 Nov 2026. The function now runs on the Cloudflare Worker `c4n-api` at
+> `https://api.confused4now.org/api/` (`worker/`, `wrangler.toml`). To repeat a test, use
+> that address (`U=https://api.confused4now.org/api/suggest-edit`); where a finding below
+> depends on Vercel's own behaviour (header rewriting, body caps, form decoding), check it
+> against the Worker before relying on it.
+
 > **6 Oct 2026:** suggest-edit no longer takes an email. The form asks for none, the
 > issue shows the name only, and a body that still carries `email` is accepted and the
 > address dropped unread. The email sections below (5, the masked-email link, the 254
