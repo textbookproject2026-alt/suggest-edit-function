@@ -113,7 +113,9 @@ export async function write(request, path, url, db, run) {
   const res = await run();
   if (res.status >= 500) {
     await db.prepare(`UPDATE writes SET state = 'failed', at = ?2 WHERE key = ?1`).bind(key, Date.now()).run();
-    await event(db, 'inline-failed', path, `answered ${res.status}`);
+    // What went wrong, so /api/health names the cause (the body's `error`, never the reader's text).
+    const why = await res.clone().json().then((b) => String(b?.error ?? '').slice(0, 160)).catch(() => '');
+    await event(db, 'inline-failed', path, `answered ${res.status}${why ? `: ${why}` : ''}`);
     return res;
   }
   if (res.status >= 300) {
