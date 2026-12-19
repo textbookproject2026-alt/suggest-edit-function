@@ -36,7 +36,7 @@
  */
 import {
   SHA_RE, appCredentials, authorise, blobBytes, bookFor, booksFor, budget, draftsHead, encodePath, fail, ghJson,
-  graphqlRepo, isAuthorPath, isTextPath, limits, query, treeAt, wrap, Refusal,
+  graphqlRepo, immutable, isAuthorPath, isTextPath, limits, query, treeAt, wrap, Refusal,
 } from '../lib/author.mjs';
 import { jsonWithBase64, send } from '../lib/common.mjs';
 import { SUGGESTED, describeChange, isProposal, parseSuggestion, readableChange } from '../lib/author-console.mjs';
@@ -75,7 +75,8 @@ async function file(book, token, left, params) {
   if (entry.size > MAX_FILE) throw new Refusal(413, 'file too large', 'That file is too large to open here.');
   const [bytes, commits] = await Promise.all([
     blobBytes(repo, entry.sha, token, left),
-    ghJson(`/repos/${repo}/commits?sha=${ref}&path=${encodeURIComponent(path)}&per_page=1`, token, left),
+    // The last commit touching the path at a commit never changes either.
+    immutable(`last/${repo}/${ref}/${encodeURIComponent(path)}`, () => ghJson(`/repos/${repo}/commits?sha=${ref}&path=${encodeURIComponent(path)}&per_page=1`, token, left)),
   ]);
   const c = commits?.[0];
   const last = c ? {

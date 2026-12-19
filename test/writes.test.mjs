@@ -363,3 +363,12 @@ test('the five-minute jobs run once for two callers minutes apart (Cloudflare\'s
   assert.deepEqual(Object.keys(cron).sort(), ['1-59/5 * * * *', 'build-nudge */15 * * * *', 'jobs']);
   assert.equal(cron['1-59/5 * * * *'].detail.startsWith('waiting=1'), true);
 });
+
+test('a write answered 5xx: its event names the error the handler gave, so /api/health shows the cause', async () => {
+  const db = fakeD1();
+  const [req, url] = post(`write_key=${'e'.repeat(20)}`);
+  const res = await write(req, '/api/author-act', url, db, async () => new Response(JSON.stringify({ error: 'github: Too many subrequests.', userMessage: 'x' }), { status: 502 }));
+  assert.equal(res.status, 502);
+  const row = await db.prepare("SELECT detail FROM write_events WHERE kind = 'inline-failed'").first();
+  assert.equal(row.detail, 'answered 502: github: Too many subrequests.');
+});

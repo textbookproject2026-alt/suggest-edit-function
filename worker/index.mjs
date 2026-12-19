@@ -123,6 +123,7 @@ export default {
     platform.cpuCapped = true;
 
     const url = new URL(request.url);
+    platform.edgeOrigin = globalThis.caches?.default ? url.origin : null;
     // Writes (worker/writes.mjs): their fallback's answers, and the health check.
     if (url.pathname === '/api/write-status' && env.DB) return forClient(await writeStatus(url, env.DB), env.VERSION?.id);
     if (url.pathname === '/api/health' && env.DB) {

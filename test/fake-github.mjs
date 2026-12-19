@@ -150,6 +150,21 @@ export function createFakeGitHub() {
       const user = state.users.get(decodeURIComponent(m[1]).toLowerCase());
       return user ? json(200, user) : json(404, { message: 'Not Found' });
     }
+    if (u.pathname === '/graphql' && method === 'POST' && /c\d+: object\(oid: "[0-9a-f]{40}"\) \{ \.\.\. on Commit \{ f0: file\(path:/.test(body.query)) {
+      // lib/publish-chapter.mjs carried: each commit's (and its first parent's) blob at the paths going.
+      const r = repos.get(`${body.variables.owner}/${body.variables.name}`.toLowerCase());
+      state.carriedQueries = (state.carriedQueries ?? 0) + 1;
+      const paths = [];
+      const first = /\{ \.\.\. on Commit \{ ((?:f\d+: file\(path: "(?:[^"\\]|\\.)*"\) \{ oid \} )+)parents/.exec(body.query)[1];
+      for (const [, f, path] of first.matchAll(/(f\d+): file\(path: ("(?:[^"\\]|\\.)*")\)/g)) paths.push([f, JSON.parse(path)]);
+      const at = (sha) => Object.fromEntries(paths.map(([f, path]) => [f, sha && filesAt(r, sha).get(path) ? { oid: filesAt(r, sha).get(path) } : null]));
+      const repository = {};
+      for (const [, alias, sha] of body.query.matchAll(/(c\d+): object\(oid: "([0-9a-f]{40})"\)/g)) {
+        const parent = r?.commits.get(sha)?.parents?.[0];
+        repository[alias] = r?.commits.has(sha) ? { ...at(sha), parents: { nodes: parent ? [at(parent)] : [] } } : null;
+      }
+      return json(200, { data: { repository } });
+    }
     if (u.pathname === '/graphql' && method === 'POST' && /object\(oid: \$s\d+\)|compare\(headRef:/.test(body.query)) {
       // page-revision's branchesOf: which commits exist, then where they are.
       const r = repos.get(`${body.variables.owner}/${body.variables.name}`.toLowerCase());
